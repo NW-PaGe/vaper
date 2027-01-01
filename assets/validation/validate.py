@@ -19,8 +19,6 @@ import tempfile
 import screed
 import numpy as np
 
-import boto3
-
 # Configure logging
 logging.basicConfig(
     level=logging.INFO,
@@ -102,7 +100,8 @@ def calculate_accuracy(rec: Dict[str, Any], ignore_termini: bool = False) -> Non
 
     if ignore_termini:
         valid_truth = max(0.0, valid_truth - termini_to_ignore)
-        valid_both  = max(0.0, valid_both  - termini_to_ignore)
+        # Either sequence can extend past the other, so both kinds of terminal indel are ignored
+        valid_both  = max(0.0, valid_both  - rec['ins_terminal'] - rec['del_terminal'])
 
     rec["accuracy"]     = _safe_div(match, valid_both)
     rec["completeness"] = _safe_div(valid_test, valid_truth)
@@ -274,7 +273,7 @@ def create_multi_fasta(sample_name: str, segment: str, segment_data: List[Dict[s
     lengths: Dict[str, int] = {}
 
     with tempfile.TemporaryDirectory(prefix=f"metrics_{sample_name}_{segment}_") as tmpdir:
-        s3_client = boto3.client("s3")
+        s3_client = None
 
         with open(output_file, 'w') as out:
             for row in segment_data:
@@ -285,6 +284,9 @@ def create_multi_fasta(sample_name: str, segment: str, segment_data: List[Dict[s
 
                 local_assembly = assembly
                 if is_s3_uri(assembly):
+                    if s3_client is None:
+                        import boto3  # only needed when assemblies are on S3
+                        s3_client = boto3.client("s3")
                     local_assembly = download_s3_uri(assembly, tmpdir, s3_client)
 
                 sequence_count = 0
@@ -601,7 +603,7 @@ def summarize_and_report_metrics(
 
 def main():
     """Main execution function."""
-    version = "1.4"
+    version = "1.5"
     parser = argparse.ArgumentParser(
         description="Calculate sequence similarity metrics between aligned sequences."
     )
